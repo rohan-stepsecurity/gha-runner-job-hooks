@@ -5,7 +5,7 @@ import { logInfo, sleep } from "../common";
 import { Config } from "../config";
 import { appendSummaryMarkdown } from "../summary";
 import { fetchRunSummary, revokeSession } from "./session";
-import { NPMRC_NAME, readState, removeState } from "./state";
+import { NPMRC_NAME, readState, removeQuietly, removeState } from "./state";
 
 export type CleanupOptions = {
   env?: NodeJS.ProcessEnv;
@@ -24,7 +24,7 @@ export async function cleanupSecureRegistry(
     return;
   }
 
-  fs.rmSync(path.join(runnerTemp, NPMRC_NAME), { force: true });
+  removeQuietly(path.join(runnerTemp, NPMRC_NAME));
 
   const state = readState(runnerTemp);
   if (!state) {

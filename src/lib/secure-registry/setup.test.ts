@@ -1,4 +1,5 @@
 import { strict as assert } from "assert";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as http from "http";
 import { AddressInfo } from "net";
@@ -346,6 +347,38 @@ describe("cleanupSecureRegistry", () => {
     await cleanupSecureRegistry({ env, apiBaseUrl: baseUrl });
 
     assert.equal(requests.length, 0);
+  });
+
+  test("ignores a state file that is a FIFO", async () => {
+    const env = jobEnv();
+    execFileSync("mkfifo", [
+      path.join(env.RUNNER_TEMP!, ".stepsecurity-sr-state.json"),
+    ]);
+
+    await cleanupSecureRegistry({ env, apiBaseUrl: baseUrl });
+
+    assert.equal(requests.length, 0);
+  });
+
+  test("keeps going when the npmrc path is a directory", async () => {
+    const env = jobEnv();
+    await setupSecureRegistry({
+      enabled: true,
+      correlationId: "c-1",
+      env,
+      apiBaseUrl: baseUrl,
+    });
+    const npmrc = path.join(env.RUNNER_TEMP!, NPMRC_NAME);
+    fs.rmSync(npmrc);
+    fs.mkdirSync(path.join(npmrc, "nested"), { recursive: true });
+    requests = [];
+
+    await cleanupSecureRegistry({ env, apiBaseUrl: baseUrl });
+
+    assert.ok(
+      requests.some((r) => r.url.endsWith("/sessions/revoke")),
+      "the token is still revoked",
+    );
   });
 
   test("does nothing after a job without secure-registry", async () => {

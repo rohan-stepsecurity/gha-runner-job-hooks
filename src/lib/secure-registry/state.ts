@@ -14,11 +14,13 @@ export function writeState(
 ): void {
   const statePath = path.join(runnerTemp, STATE_NAME);
   fs.rmSync(statePath, { force: true });
-  fs.writeFileSync(statePath, JSON.stringify(state), {
-    encoding: "utf8",
-    mode: 0o600,
-    flag: "wx",
-  });
+  const fd = fs.openSync(statePath, "wx", 0o600);
+  try {
+    fs.fchmodSync(fd, 0o600);
+    fs.writeFileSync(fd, JSON.stringify(state), "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 // Regular files owned by the hook user only.
@@ -28,7 +30,9 @@ export function readState(runnerTemp: string): SecureRegistryState | undefined {
   try {
     fd = fs.openSync(
       statePath,
-      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0),
+      fs.constants.O_RDONLY |
+        (fs.constants.O_NOFOLLOW ?? 0) |
+        (fs.constants.O_NONBLOCK ?? 0),
     );
   } catch {
     return undefined;
@@ -51,5 +55,13 @@ export function readState(runnerTemp: string): SecureRegistryState | undefined {
 }
 
 export function removeState(runnerTemp: string): void {
-  fs.rmSync(path.join(runnerTemp, STATE_NAME), { force: true });
+  removeQuietly(path.join(runnerTemp, STATE_NAME));
+}
+
+export function removeQuietly(filePath: string): void {
+  try {
+    fs.rmSync(filePath, { force: true });
+  } catch {
+    // Best effort.
+  }
 }

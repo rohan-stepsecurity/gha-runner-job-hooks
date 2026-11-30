@@ -171,12 +171,16 @@ function writeJobNpmrc(
 ): void {
   fs.rmSync(npmrcPath, { force: true });
   const mode = Config.secureRegistry.npmrcMode;
-  fs.writeFileSync(npmrcPath, content, { encoding: "utf8", mode, flag: "wx" });
-  fs.chmodSync(npmrcPath, mode);
-
-  const owner = sudoCaller(env);
-  if (owner) {
-    fs.chownSync(npmrcPath, owner.uid, owner.gid);
+  const fd = fs.openSync(npmrcPath, "wx", mode);
+  try {
+    fs.fchmodSync(fd, mode);
+    const owner = sudoCaller(env);
+    if (owner) {
+      fs.fchownSync(fd, owner.uid, owner.gid);
+    }
+    fs.writeFileSync(fd, content, "utf8");
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
