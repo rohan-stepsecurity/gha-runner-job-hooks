@@ -287,7 +287,7 @@ describe("cleanupSecureRegistry", () => {
     try {
       await cleanupSecureRegistry({ env, apiBaseUrl: baseUrl });
     } finally {
-      process.env.GITHUB_STEP_SUMMARY = previous;
+      restoreEnv("GITHUB_STEP_SUMMARY", previous);
     }
 
     assert.equal(fs.existsSync(path.join(env.RUNNER_TEMP!, NPMRC_NAME)), false);
@@ -326,7 +326,7 @@ describe("cleanupSecureRegistry", () => {
     try {
       await cleanupSecureRegistry({ env, apiBaseUrl: baseUrl });
     } finally {
-      process.env.GITHUB_STEP_SUMMARY = previous;
+      restoreEnv("GITHUB_STEP_SUMMARY", previous);
     }
 
     assert.equal(
@@ -386,3 +386,11 @@ describe("cleanupSecureRegistry", () => {
     assert.equal(requests.length, 0);
   });
 });
+
+function restoreEnv(name: string, value: string | undefined): void {
+  if (value === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = value;
+  }
+}

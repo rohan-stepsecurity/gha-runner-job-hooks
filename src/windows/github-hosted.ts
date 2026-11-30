@@ -8,6 +8,7 @@ import { printFileRaw, removeFileIfExists, removeStaleFiles } from "../lib/files
 import { getGithubRunContext } from "../lib/github-context";
 import {
   fillAgentPlaceholders,
+  readAgentApiKey,
   readCorrelationId,
   resetAgentPlaceholders,
 } from "../lib/agent-json";
@@ -16,6 +17,10 @@ import {
   fetchWorkflowPolicyCheck,
   handleBlockedRunPolicyEvaluation,
 } from "../lib/policy";
+import {
+  cleanupSecureRegistry,
+  setupSecureRegistry,
+} from "../lib/secure-registry";
 import { fetchAndAppendSummary, SummaryOutcome } from "../lib/summary";
 import { startAgentService, stopAgentService } from "./service";
 
@@ -59,18 +64,19 @@ export async function runGithubHostedPreHook(): Promise<void> {
   // ID will never be looked up again.
   removeStaleFiles(Config.windows.root, "prejob_policy_ready_", ".json");
 
-  const { hasPolicy, runPolicyEvaluation } = await fetchWorkflowPolicyCheck(
-    {
-      owner: ctx.owner,
-      repo: ctx.repo,
-      workflow: ctx.workflow,
-      runId: ctx.runId,
-      correlationId,
-    },
-    // Invoke-RestMethod -TimeoutSec 5 (no retry)
-    { timeoutMs: 5000, maxAttempts: 1, retryDelayMs: 1000 },
-    { windowsErrorStyle: true },
-  );
+  const { hasPolicy, secureRegistryEnabled, runPolicyEvaluation } =
+    await fetchWorkflowPolicyCheck(
+      {
+        owner: ctx.owner,
+        repo: ctx.repo,
+        workflow: ctx.workflow,
+        runId: ctx.runId,
+        correlationId,
+      },
+      // Invoke-RestMethod -TimeoutSec 5 (no retry)
+      { timeoutMs: 5000, maxAttempts: 1, retryDelayMs: 1000 },
+      { windowsErrorStyle: true },
+    );
 
   handleBlockedRunPolicyEvaluation(runPolicyEvaluation);
   logInfo(`Step Security Job Correlation ID: ${correlationId}`);
@@ -98,6 +104,12 @@ export async function runGithubHostedPreHook(): Promise<void> {
   } else {
     logInfo("No policy configured from Policy Store");
   }
+
+  await setupSecureRegistry({
+    enabled: secureRegistryEnabled,
+    correlationId,
+    apiKey: readAgentApiKey(Config.windows.files.agentJson),
+  });
 
   logInfo("PRE-JOB HOOK: Completed successfully");
 }
@@ -155,6 +167,8 @@ export async function runGithubHostedPostHook(): Promise<void> {
 
   // Reset agent.json placeholders so the next job starts clean from the
   // snapshot state.
+  await cleanupSecureRegistry();
+
   resetAgentPlaceholders(Config.windows.files.agentJson);
 
   removeFileIfExists(Config.windows.files.agentStatus);

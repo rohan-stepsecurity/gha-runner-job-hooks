@@ -4,6 +4,7 @@ import * as path from "path";
 
 import { logInfo, logNoticeAnnotation, logWarning } from "../common";
 import { Config } from "../config";
+import { restrictToCurrentUser } from "./acl";
 import { buildDeclaredClaims } from "./claims";
 import { mergeNpmrc, npmGlobalConfigPath, npmPreflight } from "./npmrc";
 import { createSession, SessionResult } from "./session";
@@ -181,6 +182,16 @@ function writeJobNpmrc(
     fs.writeFileSync(fd, content, "utf8");
   } finally {
     fs.closeSync(fd);
+  }
+  restrictOrRemove(npmrcPath);
+}
+
+function restrictOrRemove(filePath: string): void {
+  try {
+    restrictToCurrentUser(filePath);
+  } catch (error) {
+    fs.rmSync(filePath, { force: true });
+    throw error;
   }
 }
 
