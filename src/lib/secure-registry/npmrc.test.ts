@@ -79,6 +79,47 @@ describe("npmPreflight", () => {
     });
   }
 
+  const unsafe: Array<{
+    name: string;
+    make: (file: string) => void;
+    uid?: number;
+  }> = [
+    {
+      name: "skips a user config that is a symlink",
+      make: (file) => {
+        const target = path.join(home, "target");
+        fs.writeFileSync(target, "secret=1\n");
+        fs.symlinkSync(target, file);
+      },
+    },
+    {
+      name: "skips a user config owned by another user",
+      make: (file) => fs.writeFileSync(file, "fund=false\n"),
+      uid: (process.getuid?.() ?? 0) + 1,
+    },
+    {
+      name: "skips a user config that is a directory",
+      make: (file) => fs.mkdirSync(file),
+    },
+  ];
+  for (const c of unsafe) {
+    test(c.name, () => {
+      const file = path.join(home, `unsafe-${c.name.length}.npmrc`);
+      fs.rmSync(file, { recursive: true, force: true });
+      c.make(file);
+      const got = npmPreflight(
+        { npm_config_userconfig: file },
+        home,
+        missingGlobal,
+        c.uid,
+      );
+      assert.equal(got.ok, false);
+      if (got.ok === false) {
+        assert.match(got.reason, /not a regular file owned by the runner user/);
+      }
+    });
+  }
+
   test("reuses the env var that names the user config", () => {
     const custom = path.join(home, "custom.npmrc");
     fs.writeFileSync(custom, "fund=false\n");

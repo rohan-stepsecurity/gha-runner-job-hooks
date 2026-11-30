@@ -20,6 +20,7 @@ export function npmPreflight(
   env: NodeJS.ProcessEnv,
   homeDir: string,
   globalConfigPath: string | undefined,
+  ownerUid?: number,
 ): Preflight {
   const envRegistry = findEnv(env, "npm_config_registry");
   if (envRegistry) {
@@ -33,7 +34,13 @@ export function npmPreflight(
   const sourcePath = userConfig
     ? userConfig.value
     : path.join(homeDir, ".npmrc");
-  const content = readIfExists(sourcePath);
+  const content = readOwnedFile(sourcePath, ownerUid);
+  if (content === undefined) {
+    return {
+      ok: false,
+      reason: `${sourcePath} is not a regular file owned by the runner user`,
+    };
+  }
   const userRegistry = unscopedRegistry(content);
   if (userRegistry !== undefined && !isDefaultRegistry(userRegistry)) {
     return {
@@ -171,6 +178,35 @@ function parseLine(line: string): { key: string; value: string } | undefined {
     value = value.slice(1, -1);
   }
   return { key: trimmed.slice(0, eq).trim(), value };
+}
+
+// "" when missing; undefined when not a regular file owned by ownerUid.
+function readOwnedFile(
+  filePath: string,
+  ownerUid: number | undefined,
+): string | undefined {
+  let fd: number;
+  try {
+    fd = fs.openSync(
+      filePath,
+      fs.constants.O_RDONLY |
+        (fs.constants.O_NOFOLLOW ?? 0) |
+        (fs.constants.O_NONBLOCK ?? 0),
+    );
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "" : undefined;
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || (ownerUid !== undefined && stat.uid !== ownerUid)) {
+      return undefined;
+    }
+    return fs.readFileSync(fd, "utf8");
+  } catch {
+    return undefined;
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function readIfExists(filePath: string): string {

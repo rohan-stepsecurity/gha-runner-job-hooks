@@ -55,6 +55,7 @@ async function configureNpm(options: SetupOptions): Promise<SetupOutcome> {
     env,
     runnerHomeDir(env),
     npmGlobalConfigPath(env, process.execPath),
+    sudoCaller(env)?.uid,
   );
   if (preflight.ok === false) {
     skipNotice(preflight.reason);
