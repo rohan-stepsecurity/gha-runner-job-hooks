@@ -89,7 +89,7 @@ export const Config = {
       "STEP_SR_SUMMARY_RETRY_DELAY_MS",
       DEFAULT_SR_SUMMARY_RETRY_DELAY_MS,
     ),
-    npmrcMode: process.env.STEP_SR_NPMRC_MODE === "600" ? 0o600 : 0o644,
+    npmrcMode: process.env.STEP_SR_NPMRC_MODE === "644" ? 0o644 : 0o600,
   },
 
   linux: {

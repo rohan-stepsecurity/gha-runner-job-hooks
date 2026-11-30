@@ -128,7 +128,7 @@ describe("setupSecureRegistry", () => {
         "//sr.example.com/npm/:_authToken=run-token-123\n" +
         "omit-lockfile-registry-resolved=true\n",
     );
-    assert.equal(fs.statSync(npmrc).mode & 0o777, 0o644);
+    assert.equal(fs.statSync(npmrc).mode & 0o777, 0o600);
     assert.equal(
       fs.readFileSync(env.GITHUB_ENV!, "utf8"),
       `EXISTING=1\nNPM_CONFIG_USERCONFIG=${npmrc}\n`,
