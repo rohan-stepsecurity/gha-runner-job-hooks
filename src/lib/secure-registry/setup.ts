@@ -72,7 +72,7 @@ async function configureNpm(options: SetupOptions): Promise<SetupOutcome> {
       correlationId: options.correlationId,
       apiKey: options.apiKey,
       runner: options.runner,
-      server: serverIdentity(env),
+      ...serverIdentity(env),
     },
     {
       ...Config.hooks.retry,

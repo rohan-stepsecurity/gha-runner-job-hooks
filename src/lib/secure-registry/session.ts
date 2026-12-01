@@ -7,7 +7,8 @@ export type SessionRequest = {
   apiKey?: string;
   runner?: "arc";
   // GHES and data residency only.
-  server?: { customer: string; serverName: string };
+  customer?: string;
+  serverName?: string;
 };
 
 export type SessionNotice = {
@@ -56,10 +57,11 @@ export async function createSession(
       claims: request.claims,
       correlation_id: request.correlationId,
       config: "",
-      ...(request.server && {
-        customer: request.server.customer,
-        server_name: request.server.serverName,
-      }),
+      ...(request.customer &&
+        request.serverName && {
+          customer: request.customer,
+          server_name: request.serverName,
+        }),
     },
     { ...retry, headers },
   );
