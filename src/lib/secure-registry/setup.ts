@@ -4,6 +4,7 @@ import * as path from "path";
 
 import { logInfo, logNoticeAnnotation, logWarning } from "../common";
 import { Config } from "../config";
+import { isGHES } from "../github-context";
 import { restrictToCurrentUser } from "./acl";
 import { buildDeclaredClaims } from "./claims";
 import { mergeNpmrc, npmGlobalConfigPath, npmPreflight } from "./npmrc";
@@ -71,6 +72,7 @@ async function configureNpm(options: SetupOptions): Promise<SetupOutcome> {
       correlationId: options.correlationId,
       apiKey: options.apiKey,
       runner: options.runner,
+      server: serverIdentity(env),
     },
     {
       ...Config.hooks.retry,
@@ -208,6 +210,17 @@ function appendGithubEnv(githubEnv: string, key: string, value: string): void {
     }
   } catch {}
   fs.appendFileSync(githubEnv, `${prefix}${key}=${value}\n`, "utf8");
+}
+
+function serverIdentity(
+  env: NodeJS.ProcessEnv,
+): { customer: string; serverName: string } | undefined {
+  const customer = (env.STEP_CUSTOMER || "").trim();
+  const serverName = (env.STEP_SERVER_NAME || "").trim();
+  if (!isGHES(env.GITHUB_SERVER_URL) || !customer || !serverName) {
+    return undefined;
+  }
+  return { customer, serverName };
 }
 
 function sudoCaller(

@@ -161,6 +161,55 @@ describe("setupSecureRegistry", () => {
     assert.equal(requests[0].authorization, "");
   });
 
+  const servers: Array<{
+    name: string;
+    extra: NodeJS.ProcessEnv;
+    want: Record<string, string> | undefined;
+  }> = [
+    {
+      name: "sends customer and server name on GHES",
+      extra: {
+        GITHUB_SERVER_URL: "https://github.example.com",
+        STEP_CUSTOMER: "acme",
+        STEP_SERVER_NAME: "ghes-1",
+      },
+      want: { customer: "acme", server_name: "ghes-1" },
+    },
+    {
+      name: "leaves them out on github.com",
+      extra: {
+        GITHUB_SERVER_URL: "https://github.com",
+        STEP_CUSTOMER: "acme",
+        STEP_SERVER_NAME: "ghes-1",
+      },
+      want: undefined,
+    },
+    {
+      name: "leaves them out when one is missing",
+      extra: {
+        GITHUB_SERVER_URL: "https://github.example.com",
+        STEP_CUSTOMER: "acme",
+      },
+      want: undefined,
+    },
+  ];
+  for (const c of servers) {
+    test(c.name, async () => {
+      await setupSecureRegistry({
+        enabled: true,
+        correlationId: "c-1",
+        env: jobEnv(c.extra),
+        apiBaseUrl: baseUrl,
+      });
+      const body = requests[0].body;
+      const got =
+        "customer" in body || "server_name" in body
+          ? { customer: body.customer, server_name: body.server_name }
+          : undefined;
+      assert.deepEqual(got, c.want);
+    });
+  }
+
   test("marks ARC sessions with the runner header", async () => {
     await setupSecureRegistry({
       enabled: true,
