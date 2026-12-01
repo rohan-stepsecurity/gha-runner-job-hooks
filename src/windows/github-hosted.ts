@@ -13,6 +13,7 @@ import {
   resetAgentPlaceholders,
 } from "../lib/agent-json";
 import { emitWindowsMarker } from "../lib/markers";
+import { NO_POLICY, resolveWindowsScopedOwner } from "./scope";
 import {
   fetchWorkflowPolicyCheck,
   handleBlockedRunPolicyEvaluation,
@@ -64,19 +65,22 @@ export async function runGithubHostedPreHook(): Promise<void> {
   // ID will never be looked up again.
   removeStaleFiles(Config.windows.root, "prejob_policy_ready_", ".json");
 
+  const scopedOwner = resolveWindowsScopedOwner(ctx.owner);
   const { hasPolicy, secureRegistryEnabled, runPolicyEvaluation } =
-    await fetchWorkflowPolicyCheck(
-      {
-        owner: ctx.owner,
-        repo: ctx.repo,
-        workflow: ctx.workflow,
-        runId: ctx.runId,
-        correlationId,
-      },
-      // Invoke-RestMethod -TimeoutSec 5 (no retry)
-      { timeoutMs: 5000, maxAttempts: 1, retryDelayMs: 1000 },
-      { windowsErrorStyle: true },
-    );
+    scopedOwner === null
+      ? NO_POLICY
+      : await fetchWorkflowPolicyCheck(
+          {
+            owner: scopedOwner,
+            repo: ctx.repo,
+            workflow: ctx.workflow,
+            runId: ctx.runId,
+            correlationId,
+          },
+          // Invoke-RestMethod -TimeoutSec 5 (no retry)
+          { timeoutMs: 5000, maxAttempts: 1, retryDelayMs: 1000 },
+          { windowsErrorStyle: true },
+        );
 
   handleBlockedRunPolicyEvaluation(runPolicyEvaluation);
   logInfo(`Step Security Job Correlation ID: ${correlationId}`);
@@ -150,17 +154,21 @@ export async function runGithubHostedPostHook(): Promise<void> {
     printFileRaw(Config.windows.files.agentLog);
   }
 
-  logInfo("Fetching security summary...");
-  const outcome = await fetchAndAppendSummary(
-    {
-      correlationId,
-      environment: "WindowsGitHubHostedCustomVM",
-      includeTimeRange: false,
-    },
-    // Invoke-WebRequest -TimeoutSec 10 (no retry)
-    { timeoutMs: 10000, maxAttempts: 1, retryDelayMs: 1000 },
-  );
-  logWindowsSummaryOutcome(outcome);
+  const scopedOwner = resolveWindowsScopedOwner(getGithubRunContext().owner);
+  if (scopedOwner !== null) {
+    logInfo("Fetching security summary...");
+    const outcome = await fetchAndAppendSummary(
+      {
+        correlationId,
+        environment: "WindowsGitHubHostedCustomVM",
+        includeTimeRange: false,
+        owner: scopedOwner,
+      },
+      // Invoke-WebRequest -TimeoutSec 10 (no retry)
+      { timeoutMs: 10000, maxAttempts: 1, retryDelayMs: 1000 },
+    );
+    logWindowsSummaryOutcome(outcome);
+  }
 
   logInfo("Stopping agent service...");
   stopAgentService();

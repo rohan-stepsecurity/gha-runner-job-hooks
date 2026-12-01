@@ -14,6 +14,7 @@ import {
 import { readAgentApiKey } from "../lib/agent-json";
 import { getGithubRunContext } from "../lib/github-context";
 import { emitWindowsMarker } from "../lib/markers";
+import { NO_POLICY, resolveWindowsScopedOwner } from "./scope";
 import {
   fetchWorkflowPolicyCheck,
   handleBlockedRunPolicyEvaluation,
@@ -38,19 +39,22 @@ export async function runSelfHostedPreHook(): Promise<void> {
 
   const correlationId = randomUUID();
 
+  const scopedOwner = resolveWindowsScopedOwner(ctx.owner);
   const { hasPolicy, secureRegistryEnabled, runPolicyEvaluation } =
-    await fetchWorkflowPolicyCheck(
-      {
-        owner: ctx.owner,
-        repo: ctx.repo,
-        workflow: ctx.workflow,
-        runId: ctx.runId,
-        correlationId,
-      },
-      // Invoke-RestMethod -TimeoutSec 5 (no retry)
-      { timeoutMs: 5000, maxAttempts: 1, retryDelayMs: 1000 },
-      { windowsErrorStyle: true },
-    );
+    scopedOwner === null
+      ? NO_POLICY
+      : await fetchWorkflowPolicyCheck(
+          {
+            owner: scopedOwner,
+            repo: ctx.repo,
+            workflow: ctx.workflow,
+            runId: ctx.runId,
+            correlationId,
+          },
+          // Invoke-RestMethod -TimeoutSec 5 (no retry)
+          { timeoutMs: 5000, maxAttempts: 1, retryDelayMs: 1000 },
+          { windowsErrorStyle: true },
+        );
 
   handleBlockedRunPolicyEvaluation(runPolicyEvaluation);
   logInfo(
@@ -112,9 +116,17 @@ export async function runSelfHostedPostHook(): Promise<void> {
   }
 
   const correlationId = readJobCorrelationId();
-  if (correlationId) {
+  const scopedOwner = correlationId
+    ? resolveWindowsScopedOwner(getGithubRunContext().owner)
+    : null;
+  if (correlationId && scopedOwner !== null) {
     const outcome = await fetchAndAppendSummary(
-      { correlationId, environment: "SelfHostedVM", includeTimeRange: true },
+      {
+        correlationId,
+        environment: "SelfHostedVM",
+        includeTimeRange: true,
+        owner: scopedOwner,
+      },
       Config.hooks.retry,
     );
     logInfo(
