@@ -14,6 +14,7 @@ import {
   fetchWorkflowPolicyStatus,
   handleBlockedRunPolicyEvaluation,
 } from "../../lib/policy";
+import { setupSecureRegistry } from "../../lib/secure-registry";
 import { buildPrejobPolicyPayload, resolveK8sScopedOwner } from "./scope";
 
 export async function runK8sPreJobHook(): Promise<void> {
@@ -28,7 +29,12 @@ export async function runK8sPreJobHook(): Promise<void> {
     return;
   }
 
-  const { hasPolicy, shouldSleep, runPolicyEvaluation } =
+  const {
+    hasPolicy,
+    shouldSleep,
+    secureRegistryEnabled,
+    runPolicyEvaluation,
+  } =
     await fetchWorkflowPolicyCheck(
     {
       owner: scopedOwner,
@@ -71,6 +77,12 @@ export async function runK8sPreJobHook(): Promise<void> {
   } else {
     logInfo("No policy configured from Policy Store");
   }
+
+  await setupSecureRegistry({
+    enabled: secureRegistryEnabled,
+    correlationId,
+    runner: "arc",
+  });
 
   logInfo("PRE-JOB HOOK: Completed successfully");
 }
