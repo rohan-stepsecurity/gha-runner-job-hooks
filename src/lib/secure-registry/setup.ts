@@ -5,11 +5,11 @@ import * as path from "path";
 import { logInfo, logNoticeAnnotation, logWarning } from "../common";
 import { Config } from "../config";
 import { isGHES } from "../github-context";
-import { restrictToCurrentUser } from "./acl";
+import { createPrivateDir } from "./acl";
 import { buildDeclaredClaims } from "./claims";
 import { mergeNpmrc, npmGlobalConfigPath, npmPreflight } from "./npmrc";
 import { createSession, SessionResult } from "./session";
-import { NPMRC_NAME, writeState } from "./state";
+import { NPMRC_NAME, secureRegistryDir, writeState } from "./state";
 
 export type SetupOptions = {
   enabled: boolean;
@@ -64,6 +64,9 @@ async function configureNpm(options: SetupOptions): Promise<SetupOutcome> {
     return { status: "skipped" };
   }
 
+  const dir = secureRegistryDir(runnerTemp);
+  createPrivateDir(dir);
+
   const baseUrl = options.apiBaseUrl ?? Config.api.baseUrl;
   const result = await createSession(
     baseUrl,
@@ -94,7 +97,7 @@ async function configureNpm(options: SetupOptions): Promise<SetupOutcome> {
     return { status: "no-npm" };
   }
 
-  writeState(runnerTemp, { token: session.token });
+  writeState(dir, { token: session.token });
 
   for (const ecosystem of Object.keys(session.registries ?? {})) {
     if (ecosystem !== "npm") {
@@ -115,7 +118,7 @@ async function configureNpm(options: SetupOptions): Promise<SetupOutcome> {
     return { status: "failed" };
   }
 
-  const npmrcPath = path.join(runnerTemp, NPMRC_NAME);
+  const npmrcPath = path.join(dir, NPMRC_NAME);
   writeJobNpmrc(
     npmrcPath,
     mergeNpmrc(preflight.source.content, {
@@ -185,16 +188,6 @@ function writeJobNpmrc(
   } finally {
     fs.closeSync(fd);
   }
-  restrictOrRemove(npmrcPath);
-}
-
-function restrictOrRemove(filePath: string): void {
-  try {
-    restrictToCurrentUser(filePath);
-  } catch (error) {
-    fs.rmSync(filePath, { force: true });
-    throw error;
-  }
 }
 
 function appendGithubEnv(githubEnv: string, key: string, value: string): void {
@@ -238,6 +231,9 @@ function sudoCaller(
 }
 
 function runnerHomeDir(env: NodeJS.ProcessEnv): string {
+  if (process.platform === "win32") {
+    return os.homedir();
+  }
   const caller = sudoCaller(env);
   if (caller?.user) {
     const home = passwdHome(caller.user);

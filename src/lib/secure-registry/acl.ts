@@ -1,35 +1,54 @@
 import * as childProcess from "child_process";
+import * as fs from "fs";
+import * as path from "path";
 
-// Windows only: limit a file to the current user, SYSTEM and Administrators.
-export function restrictToCurrentUser(
-  filePath: string,
+type Run = (file: string, args: string[]) => string;
+
+// Windows only: a new directory that only the current user, SYSTEM and
+// Administrators can use. Files created in it inherit that.
+export function createPrivateDir(
+  dirPath: string,
   platform: NodeJS.Platform = process.platform,
-  run: (file: string, args: string[]) => string = runQuiet,
+  run: Run = runQuiet,
+  env: NodeJS.ProcessEnv = process.env,
 ): void {
   if (platform !== "win32") {
     return;
   }
-  const sid = currentUserSid(run);
-  run("icacls", icaclsArgs(filePath, sid));
+  fs.rmSync(dirPath, { recursive: true, force: true });
+  fs.mkdirSync(dirPath);
+  try {
+    const sid = currentUserSid(run, env);
+    run(system32(env, "icacls.exe"), icaclsArgs(dirPath, sid));
+  } catch (error) {
+    try {
+      fs.rmSync(dirPath, { recursive: true, force: true });
+    } catch {}
+    throw error;
+  }
 }
 
-export function icaclsArgs(filePath: string, sid: string): string[] {
+export function icaclsArgs(dirPath: string, sid: string): string[] {
   return [
-    filePath,
+    dirPath,
     "/inheritance:r",
     "/grant:r",
-    `*${sid}:(F)`,
-    "*S-1-5-18:(F)",
-    "*S-1-5-32-544:(F)",
+    `*${sid}:(OI)(CI)(F)`,
+    "*S-1-5-18:(OI)(CI)(F)",
+    "*S-1-5-32-544:(OI)(CI)(F)",
   ];
+}
+
+export function system32(env: NodeJS.ProcessEnv, exe: string): string {
+  return path.win32.join(env.SystemRoot || "C:\\Windows", "System32", exe);
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function currentUserSid(run: (file: string, args: string[]) => string): string {
-  const out = run("whoami", ["/user", "/fo", "csv", "/nh"]);
+function currentUserSid(run: Run, env: NodeJS.ProcessEnv): string {
+  const out = run(system32(env, "whoami.exe"), ["/user", "/fo", "csv", "/nh"]);
   const sid = out.trim().split(",").pop()?.replace(/"/g, "").trim() || "";
   if (!/^S-1-[0-9-]+$/.test(sid)) {
     throw new Error("could not resolve the current user");

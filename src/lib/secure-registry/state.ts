@@ -1,10 +1,17 @@
 import * as fs from "fs";
 import * as path from "path";
 
-import { restrictToCurrentUser } from "./acl";
-
 export const NPMRC_NAME = "stepsecurity-sr.npmrc";
 const STATE_NAME = ".stepsecurity-sr-state.json";
+const WINDOWS_DIR = "stepsecurity-sr";
+
+// Where the job's npm config and state live.
+export function secureRegistryDir(
+  runnerTemp: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return platform === "win32" ? path.join(runnerTemp, WINDOWS_DIR) : runnerTemp;
+}
 
 export type SecureRegistryState = {
   token: string;
@@ -22,12 +29,6 @@ export function writeState(
     fs.writeFileSync(fd, JSON.stringify(state), "utf8");
   } finally {
     fs.closeSync(fd);
-  }
-  try {
-    restrictToCurrentUser(statePath);
-  } catch (error) {
-    fs.rmSync(statePath, { force: true });
-    throw error;
   }
 }
 
