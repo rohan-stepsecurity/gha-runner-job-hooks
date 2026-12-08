@@ -3,19 +3,28 @@ import { randomUUID } from "crypto";
 
 import { logInfo, runCommand, waitForFile } from "../lib/common";
 import { Config } from "../lib/config";
-import { toBase64Utf8 } from "../lib/encoding";
 import { printFileRaw, removeFileIfExists, removeStaleFiles } from "../lib/files";
 import { getGithubRunContext } from "../lib/github-context";
 import {
   fillAgentPlaceholders,
+  readAgentApiKey,
   readCorrelationId,
   resetAgentPlaceholders,
 } from "../lib/agent-json";
 import { emitWindowsMarker } from "../lib/markers";
 import {
+  NO_POLICY,
+  prejobPolicySignal,
+  resolveWindowsScopedOwner,
+} from "./scope";
+import {
   fetchWorkflowPolicyCheck,
   handleBlockedRunPolicyEvaluation,
 } from "../lib/policy";
+import {
+  cleanupSecureRegistry,
+  setupSecureRegistry,
+} from "../lib/secure-registry";
 import { fetchAndAppendSummary, SummaryOutcome } from "../lib/summary";
 import { startAgentService, stopAgentService } from "./service";
 
@@ -59,26 +68,35 @@ export async function runGithubHostedPreHook(): Promise<void> {
   // ID will never be looked up again.
   removeStaleFiles(Config.windows.root, "prejob_policy_ready_", ".json");
 
-  const { hasPolicy, runPolicyEvaluation } = await fetchWorkflowPolicyCheck(
-    {
-      owner: ctx.owner,
-      repo: ctx.repo,
-      workflow: ctx.workflow,
-      runId: ctx.runId,
-      correlationId,
-    },
-    // Invoke-RestMethod -TimeoutSec 5 (no retry)
-    { timeoutMs: 5000, maxAttempts: 1, retryDelayMs: 1000 },
-    { windowsErrorStyle: true },
-  );
+  const scopedOwner = resolveWindowsScopedOwner(ctx.owner);
+  const { hasPolicy, secureRegistryEnabled, runPolicyEvaluation } =
+    scopedOwner === null
+      ? NO_POLICY
+      : await fetchWorkflowPolicyCheck(
+          {
+            owner: scopedOwner,
+            repo: ctx.repo,
+            workflow: ctx.workflow,
+            runId: ctx.runId,
+            correlationId,
+          },
+          // Invoke-RestMethod -TimeoutSec 5 (no retry)
+          { timeoutMs: 5000, maxAttempts: 1, retryDelayMs: 1000 },
+          { windowsErrorStyle: true },
+        );
 
   handleBlockedRunPolicyEvaluation(runPolicyEvaluation);
   logInfo(`Step Security Job Correlation ID: ${correlationId}`);
 
-  const encoded = toBase64Utf8(
-    `${ctx.githubRepository}/${ctx.workflow}/${ctx.runId}|${correlationId}`,
+  emitWindowsMarker(
+    prejobPolicySignal(
+      scopedOwner ?? ctx.owner,
+      ctx.repo,
+      ctx.workflow,
+      ctx.runId,
+      correlationId,
+    ),
   );
-  emitWindowsMarker(`step_policy_prejob_${encoded}`);
 
   const readyFile = Config.windows.files.ready(correlationId);
   const enforced = await waitForFile(readyFile, READY_TIMEOUT_SECONDS, 1000);
@@ -98,6 +116,12 @@ export async function runGithubHostedPreHook(): Promise<void> {
   } else {
     logInfo("No policy configured from Policy Store");
   }
+
+  await setupSecureRegistry({
+    enabled: secureRegistryEnabled,
+    correlationId,
+    apiKey: readAgentApiKey(Config.windows.files.agentJson),
+  });
 
   logInfo("PRE-JOB HOOK: Completed successfully");
 }
@@ -138,23 +162,29 @@ export async function runGithubHostedPostHook(): Promise<void> {
     printFileRaw(Config.windows.files.agentLog);
   }
 
-  logInfo("Fetching security summary...");
-  const outcome = await fetchAndAppendSummary(
-    {
-      correlationId,
-      environment: "WindowsGitHubHostedCustomVM",
-      includeTimeRange: false,
-    },
-    // Invoke-WebRequest -TimeoutSec 10 (no retry)
-    { timeoutMs: 10000, maxAttempts: 1, retryDelayMs: 1000 },
-  );
-  logWindowsSummaryOutcome(outcome);
+  const scopedOwner = resolveWindowsScopedOwner(getGithubRunContext().owner);
+  if (scopedOwner !== null) {
+    logInfo("Fetching security summary...");
+    const outcome = await fetchAndAppendSummary(
+      {
+        correlationId,
+        environment: "WindowsGitHubHostedCustomVM",
+        includeTimeRange: false,
+        owner: scopedOwner,
+      },
+      // Invoke-WebRequest -TimeoutSec 10 (no retry)
+      { timeoutMs: 10000, maxAttempts: 1, retryDelayMs: 1000 },
+    );
+    logWindowsSummaryOutcome(outcome);
+  }
 
   logInfo("Stopping agent service...");
   stopAgentService();
 
   // Reset agent.json placeholders so the next job starts clean from the
   // snapshot state.
+  await cleanupSecureRegistry();
+
   resetAgentPlaceholders(Config.windows.files.agentJson);
 
   removeFileIfExists(Config.windows.files.agentStatus);
